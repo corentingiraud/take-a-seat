@@ -42,7 +42,7 @@ export interface StatsResponse {
     sameDayCancellations: number;
     sameDayRate: number;
   };
-  averageBookingLeadTimeDays: number;
+  medianBookingLeadTimeDays: number;
   averageBookingsPerMember: number;
   topClients: Array<{
     name: string;

@@ -1,55 +1,12 @@
 import { ADMIN_ROLE_TYPE } from '../../constants';
-
-const DAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const;
+import { parisDay } from '../../../utils/prepaid-card';
+import { availableSeatHours, daysBetween, weekdayOf } from '../../../utils/seat-hours';
 
 const HOUR_MS = 1000 * 60 * 60;
 const DAY_MS = HOUR_MS * 24;
 
 // Full-time prepaid cards are credited with this sentinel "unlimited" balance.
 const UNLIMITED_CARD_BALANCE = 9999;
-
-type TimeSlot = { start: string; end: string };
-type WeeklySchedule = Partial<Record<string, TimeSlot[]>>;
-
-function computeTotalAvailableSeatHours(
-  availabilities: Array<{
-    startDate: string;
-    endDate: string;
-    weeklyAvailabilities: WeeklySchedule;
-    numberOfSeats: number;
-  }>,
-  rangeStart: Date,
-  rangeEnd: Date,
-): number {
-  let totalHours = 0;
-
-  for (const av of availabilities) {
-    const avStart = new Date(Math.max(new Date(av.startDate).getTime(), rangeStart.getTime()));
-    const avEnd = new Date(Math.min(new Date(av.endDate).getTime(), rangeEnd.getTime()));
-
-    const current = new Date(avStart);
-    current.setHours(0, 0, 0, 0);
-
-    const endDay = new Date(avEnd);
-    endDay.setHours(0, 0, 0, 0);
-
-    while (current <= endDay) {
-      const dayName = DAY_NAMES[current.getDay()];
-      const slots = av.weeklyAvailabilities?.[dayName] ?? [];
-
-      for (const slot of slots) {
-        const [sh, sm] = slot.start.split(':').map(Number);
-        const [eh, em] = slot.end.split(':').map(Number);
-        const slotHours = (eh * 60 + em - (sh * 60 + sm)) / 60;
-        totalHours += slotHours * av.numberOfSeats;
-      }
-
-      current.setDate(current.getDate() + 1);
-    }
-  }
-
-  return totalHours;
-}
 
 // Bookings are stored in UTC; the business runs in Europe/Paris. Extract the
 // weekday/hour in that timezone so the heatmap is stable across DST changes.
@@ -75,27 +32,20 @@ function getParisParts(date: Date): { dayOfWeek: number; hour: number; minute: n
   };
 }
 
-function isSameCalendarDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
-}
-
 export default {
   async computeStats(startDate: string, endDate: string) {
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-
     // Exclusive next-day upper bound so the whole last day is included for
     // datetime fields (bookings are single-day), while keeping date-only
     // (YYYY-MM-DD) values that Strapi `date` fields expect.
     const endExclusiveDate = new Date(`${endDate}T00:00:00Z`);
     endExclusiveDate.setUTCDate(endExclusiveDate.getUTCDate() + 1);
     const endExclusive = endExclusiveDate.toISOString().slice(0, 10);
+    const days = daysBetween(startDate, endDate);
 
-    const [allBookings, prepaidCards, availabilities, expiredCards, newRegistrations] = await Promise.all([
+    // A card is usable through its expirationDate, so it only counts as expired the day after.
+    const today = parisDay(new Date());
+
+    const [allBookings, prepaidCards, availabilities, expiredCards, newRegistrations, unavailabilities] = await Promise.all([
       // #1 All bookings in range (including cancelled, for cancellation rate).
       // Bookings are single-day, so filtering on startDate is enough.
       // Only the fields actually used downstream are populated.
@@ -113,10 +63,11 @@ export default {
         },
       }),
 
-      // #2 Prepaid cards purchased in range
+      // #2 Prepaid cards purchased in range. There is no paid-at field and validFrom is
+      // usually the 1st of the following month, so createdAt is the purchase date.
       strapi.db.query('api::prepaid-card.prepaid-card').findMany({
         where: {
-          validFrom: { $gte: startDate, $lte: endDate },
+          createdAt: { $gte: startDate, $lt: endExclusive },
           paymentStatus: 'PAID',
         },
         populate: { user: { select: ['id'] } },
@@ -129,12 +80,14 @@ export default {
           endDate: { $gte: startDate },
         },
         populate: ['service', 'service.coworkingSpace'],
+        // bulkCreate keeps the first matching availability; capacity must pick the same one.
+        orderBy: { id: 'asc' },
       }),
 
-      // #4 Prepaid cards expiring within range (for breakage & consumption)
+      // #4 Prepaid cards that expired within range (for breakage & consumption)
       strapi.db.query('api::prepaid-card.prepaid-card').findMany({
         where: {
-          expirationDate: { $gte: startDate, $lte: endDate },
+          expirationDate: { $gte: startDate, $lte: endDate, $lt: today },
           paymentStatus: 'PAID',
         },
         select: ['initialBalance', 'remainingBalance'],
@@ -144,15 +97,24 @@ export default {
       // Only real members: confirmed (email validated), not blocked, non-admin.
       strapi.db.query('plugin::users-permissions.user').count({
         where: {
-          createdAt: { $gte: startDate, $lte: endDate },
+          createdAt: { $gte: startDate, $lt: endExclusive },
           confirmed: true,
           blocked: { $ne: true },
           role: { type: { $ne: ADMIN_ROLE_TYPE } },
         },
       }),
+
+      // #6 Coworking-space closures overlapping the range (subtracted from capacity)
+      strapi.db.query('api::unavailability.unavailability').findMany({
+        where: {
+          startDate: { $lt: endExclusive },
+          endDate: { $gt: startDate },
+        },
+        populate: { coworking_spaces: { select: ['id'] } },
+      }),
     ]);
 
-    // Separate cancelled vs active bookings
+    // Admins cowork too: their own bookings count like anyone else's.
     const activeBookings = allBookings.filter((b: any) => b.bookingStatus !== 'CANCELLED');
     const cancelledBookings = allBookings.filter((b: any) => b.bookingStatus === 'CANCELLED');
     const cancelledCount = cancelledBookings.length;
@@ -161,8 +123,9 @@ export default {
     const prepaidCardBuyers = new Set(prepaidCards.map((c: any) => c.user?.id).filter(Boolean)).size;
 
     // --- Stat 2: Payment breakdown ---
+    // A booking without a card is only paid by card payment once it is PAID.
     const prepaidCount = activeBookings.filter((b: any) => b.prepaidCard != null).length;
-    const cbCount = activeBookings.filter((b: any) => b.prepaidCard == null).length;
+    const cbCount = activeBookings.filter((b: any) => b.prepaidCard == null && b.paymentStatus === 'PAID').length;
     const totalActiveBookings = activeBookings.length;
 
     const paymentBreakdown = {
@@ -229,7 +192,10 @@ export default {
         csName: serviceAvailabilities[0]?.service?.coworkingSpace?.name,
       };
 
-      const totalAvailableSeatHours = computeTotalAvailableSeatHours(serviceAvailabilities, start, end);
+      const closures = (unavailabilities as any[])
+        .filter((u) => u.coworking_spaces?.some((cs: any) => cs.id === serviceInfo.csId))
+        .map((u) => ({ start: new Date(u.startDate).getTime(), end: new Date(u.endDate).getTime() }));
+      const totalAvailableSeatHours = availableSeatHours(serviceAvailabilities, closures, days);
       const totalBookedHours = Math.round((booked?.hours ?? 0) * 100) / 100;
 
       return {
@@ -301,7 +267,7 @@ export default {
     // updatedAt is used as a proxy for when the booking was cancelled.
     let sameDayCancellations = 0;
     for (const b of cancelledBookings as any[]) {
-      if (b.updatedAt && isSameCalendarDay(new Date(b.updatedAt), new Date(b.startDate))) {
+      if (b.updatedAt && parisDay(b.updatedAt) === parisDay(b.startDate)) {
         sameDayCancellations += 1;
       }
     }
@@ -317,22 +283,15 @@ export default {
         : 0,
     };
 
-    // --- Stat 8: Average booking lead time (booking anticipation) ---
-    let averageBookingLeadTimeDays = 0;
-    if (activeBookings.length > 0) {
-      let leadSum = 0;
-      let leadCount = 0;
-      for (const b of activeBookings as any[]) {
-        if (b.createdAt) {
-          const lead = (new Date(b.startDate).getTime() - new Date(b.createdAt).getTime()) / DAY_MS;
-          if (lead >= 0) {
-            leadSum += lead;
-            leadCount += 1;
-          }
-        }
-      }
-      averageBookingLeadTimeDays = leadCount > 0 ? Math.round((leadSum / leadCount) * 10) / 10 : 0;
-    }
+    // --- Stat 8: Median booking lead time (booking anticipation) ---
+    // Median, not mean: a few bookings made weeks ahead dwarf the many made the same
+    // morning. A booking created after its slot started (booking the current hour) counts as 0.
+    const leads = (activeBookings as any[])
+      .map((b) => Math.max(0, (new Date(b.startDate).getTime() - new Date(b.createdAt).getTime()) / DAY_MS))
+      .sort((x, y) => x - y);
+    const mid = Math.floor(leads.length / 2);
+    const medianLead = leads.length === 0 ? 0 : leads.length % 2 ? leads[mid] : (leads[mid - 1] + leads[mid]) / 2;
+    const medianBookingLeadTimeDays = Math.round(medianLead * 10) / 10;
 
     // --- Stat 9: Average bookings per active member ---
     const averageBookingsPerMember = uniqueCoworkers > 0
@@ -360,6 +319,13 @@ export default {
       .map((c) => ({ ...c, totalHours: Math.round(c.totalHours * 100) / 100 }));
 
     // --- Stat 11: Booking heatmap (day of week x hour) per coworking space ---
+    // Cells hold the average number of bookings per occurrence of that weekday: a
+    // month with five Mondays and four Tuesdays would otherwise favour Mondays.
+    const weekdayOccurrences = new Map<number, number>();
+    for (const day of days) {
+      const w = weekdayOf(day);
+      weekdayOccurrences.set(w, (weekdayOccurrences.get(w) ?? 0) + 1);
+    }
     const heatmapBySpace = new Map<number, { name: string; counts: Map<string, number> }>();
     for (const b of activeBookings as any[]) {
       const csId = b.service?.coworkingSpace?.id;
@@ -384,7 +350,7 @@ export default {
       coworkingSpaceName: entry.name,
       cells: Array.from(entry.counts.entries()).map(([key, count]) => {
         const [dayOfWeek, hour] = key.split('-').map(Number);
-        return { dayOfWeek, hour, count };
+        return { dayOfWeek, hour, count: Math.round((count / (weekdayOccurrences.get(dayOfWeek) ?? 1)) * 10) / 10 };
       }),
     }));
 
@@ -423,7 +389,7 @@ export default {
       newCoworkers,
       newRegistrations,
       cancellationRate,
-      averageBookingLeadTimeDays,
+      medianBookingLeadTimeDays,
       averageBookingsPerMember,
       topClients,
       bookingHeatmap,

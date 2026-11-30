@@ -78,7 +78,7 @@ export function BookingHeatmap({ cells, isLoading }: BookingHeatmapProps) {
                           ? { backgroundColor: `rgba(37, 99, 235, ${0.15 + intensity * 0.85})` }
                           : undefined
                       }
-                      title={`${day.label} ${h}h — ${count} réservation(s)`}
+                      title={`${day.label} ${h}h : ${count} réservation(s) en moyenne`}
                     >
                       {count > 0 && (
                         <span className={cn("font-medium", intensity > 0.5 ? "text-white" : "text-foreground")}>

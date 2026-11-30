@@ -104,6 +104,8 @@ export default factories.createCoreController('api::booking.booking', ({ strapi 
             where: {
               service: service.id,
             },
+            // The first matching availability wins below; the stats capacity relies on the same order.
+            orderBy: { id: "asc" },
           });
 
         let prepaidCard = null;

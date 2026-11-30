@@ -73,8 +73,8 @@ export default function StatsPageClient() {
           isLoading={isLoading}
         />
         <StatCard
-          title="Délai de réservation moyen"
-          value={`${data?.averageBookingLeadTimeDays ?? 0} j`}
+          title="Délai de réservation médian"
+          value={`${data?.medianBookingLeadTimeDays ?? 0} j`}
           description="Anticipation avant la réservation"
           isLoading={isLoading}
         />
@@ -86,7 +86,7 @@ export default function StatsPageClient() {
         <StatCard
           title="Consommation des cartes"
           value={`${data?.cardBreakdown.consumptionRate ?? 0}%`}
-          description={`Heures utilisées sur ${data?.cardBreakdown.expiredCount ?? 0} carte(s) expirée(s)`}
+          description={`Heures utilisées sur ${data?.cardBreakdown.expiredCount ?? 0} carte(s) expirée(s) à ce jour`}
           isLoading={isLoading}
         />
         <StatCard
@@ -97,7 +97,7 @@ export default function StatsPageClient() {
         />
       </div>
 
-      <Section title="Fréquentation par créneau (jour × heure)">
+      <Section title="Fréquentation moyenne par créneau (jour × heure)">
         <div className="space-y-6">
           {isLoading && <BookingHeatmap cells={[]} isLoading />}
           {!isLoading &&
