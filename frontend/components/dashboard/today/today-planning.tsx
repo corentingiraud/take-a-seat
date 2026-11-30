@@ -30,13 +30,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -54,20 +47,11 @@ const toRange = (b: Booking): Range => ({
   end: b.endDate.valueOf(),
 });
 
-const SERVICE_KEY = "favoriteServiceId";
-
 export function TodayPlanning() {
   const { user } = useAuth();
   const confirm = useConfirm();
   const { fetchAll } = useStrapiAPI();
   const [busy, setBusy] = useState(false);
-  const [storedServiceId, setStoredServiceId] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem(SERVICE_KEY);
-    } catch {
-      return null;
-    }
-  });
 
   const today = moment();
   const now = today.valueOf();
@@ -125,19 +109,10 @@ export function TodayPlanning() {
     .sort((a, b) => seatsOf(b) - seatsOf(a));
   const known = (id?: string | null) =>
     openServices.find((s) => s.documentId === id);
-  const chosen =
-    known(storedServiceId) ?? known(latestServiceId) ?? openServices[0] ?? null;
+  // ponytail: no picker, other services go through the booking page.
+  const chosen = known(latestServiceId) ?? openServices[0] ?? null;
   const availability = chosen?.findAvailabilityForDate(today) ?? null;
   const daySlots = chosen ? slotsOf(chosen) : [];
-
-  function chooseService(id: string) {
-    setStoredServiceId(id);
-    try {
-      localStorage.setItem(SERVICE_KEY, id);
-    } catch {
-      // ignore: the choice just lasts for this page view
-    }
-  }
 
   const activeBookings = (chosen?.bookings ?? []).filter(
     (b) => b.bookingStatus !== BookingStatus.CANCELLED,
@@ -183,7 +158,7 @@ export function TodayPlanning() {
       title: extending
         ? "Prolonger la journée"
         : "Réserver le reste de la journée",
-      description: `${range} à ${selected?.name}${
+      description: `${chosen?.name}, ${range} à ${selected?.name}${
         cardCovers
           ? `, ${hours(cost)} débitées de la carte « ${card!.name} ».`
           : ". Paiement sur place."
@@ -264,41 +239,6 @@ export function TodayPlanning() {
             />
             <Separator />
             <div className="space-y-3">
-              {openServices.length > 1 &&
-                (openServices.length <= 3 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {openServices.map((s) => (
-                      <Button
-                        key={s.documentId}
-                        size="sm"
-                        variant={
-                          s.documentId === chosen?.documentId
-                            ? "default"
-                            : "outline"
-                        }
-                        onClick={() => chooseService(s.documentId)}
-                      >
-                        {s.name}
-                      </Button>
-                    ))}
-                  </div>
-                ) : (
-                  <Select
-                    value={chosen?.documentId}
-                    onValueChange={chooseService}
-                  >
-                    <SelectTrigger className="w-full sm:w-64">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {openServices.map((s) => (
-                        <SelectItem key={s.documentId} value={s.documentId}>
-                          {s.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ))}
               {daySlots.length === 0 ? (
                 <p className={note}>Fermé aujourd&apos;hui</p>
               ) : remaining.length === 0 ? (
@@ -317,28 +257,14 @@ export function TodayPlanning() {
                   </a>
                 </p>
               ) : (
-                <div className="space-y-2">
-                  <Button
-                    className="h-auto w-full whitespace-normal sm:w-auto"
-                    disabled={busy}
-                    onClick={book}
-                  >
-                    {extending
-                      ? `Prolonger jusqu'à ${hour(remaining[remaining.length - 1].end)}`
-                      : remaining.length === daySlots.length
-                        ? `Réserver ${label(mergeRanges(remaining))}`
-                        : `Réserver le reste de la journée (${label(mergeRanges(remaining))})`}
-                  </Button>
-                  <p className="text-sm text-muted-foreground">
-                    {cardCovers
-                      ? `${hours(cost)} débitées de la carte « ${card!.name} » (${hours(card!.remainingBalance)} restantes, puis ${hours(card!.remainingBalance - cost)})`
-                      : "Aucune carte utilisée, paiement sur place."}
-                  </p>
-                </div>
+                <Button
+                  className="w-full sm:w-auto"
+                  disabled={busy}
+                  onClick={book}
+                >
+                  Réserver maintenant
+                </Button>
               )}
-              <Button asChild variant="link" size="sm" className="h-auto p-0">
-                <Link href={siteConfig.path.book.href}>Autre réservation</Link>
-              </Button>
             </div>
           </div>
         )}
