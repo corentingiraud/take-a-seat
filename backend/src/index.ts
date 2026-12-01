@@ -1,6 +1,6 @@
 import type { Core } from '@strapi/strapi';
 import { errors, traverseEntity } from '@strapi/utils';
-import { ADMIN_ROLE_TYPE } from './api/constants';
+import { ADMIN_ROLE_TYPE, isAdminRequest } from './api/constants';
 import { assignedRoleRefs } from './utils/user-role-input';
 
 const USER_UID = 'plugin::users-permissions.user';
@@ -23,8 +23,10 @@ export default {
         ({ data, key, schema }, { remove }) => {
           if (schema.uid !== USER_UID || !PRIVATE_USER_FIELDS.includes(key)) return;
           // No viewer means an auth response (login, register…) about the user themself.
-          const viewer = strapi.requestContext.get()?.state?.user;
-          if (!viewer || viewer.role?.type === ADMIN_ROLE_TYPE || viewer.id === data.id) return;
+          // API token calls have no viewer either and are admin requests anyway.
+          const reqCtx = strapi.requestContext.get();
+          const viewer = reqCtx?.state?.user;
+          if (!viewer || isAdminRequest(reqCtx) || viewer.id === data.id) return;
           remove(key);
         },
         { schema, getModel: strapi.getModel.bind(strapi) },

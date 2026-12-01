@@ -85,14 +85,18 @@ Changing the accounting means touching both, or balances drift.
 
 ## Authorization pattern
 
-There is no policy layer. Controllers override the core actions and compare
-`ctx.state.user.role.type` to `ADMIN_ROLE_TYPE`:
+There is no policy layer. Controllers override the core actions and call `isAdminRequest(ctx)`
+([constants/index.ts](backend/src/api/constants/index.ts)): true for a `super_admin` user or for a
+Settings > API Tokens call (`ctx.state.auth.strategy.name` is `content-api-token`; there is no `ctx.state.user`).
+Strapi checks the token's route permissions before the controller, which then treats it as an admin, for reads only:
+`booking.update` and `bulkCreate` still require a logged-in user, since they act on that user's cards.
 
 - `booking.findOne` / `update`, `prepaid-card.findOne` — owner-or-admin, else `unauthorized`.
 - `booking.list` (shadows `GET /bookings` from `01-customs.ts`), `prepaid-card.find` — inject `filters.user = user.id`
   for non-admins before calling `super.find`. Coworkers hold `booking.list`, not `booking.find`, so Strapi strips any
   populate of bookings from another content type. Do not grant `booking.find` back to the coworker role.
-- `coworking-space.calendar` — masks other users down to first name + last initial for non-admins.
+- `coworking-space.calendar` — masks other users down to first name + last initial for non-admins, and drops
+  password and reset/confirmation tokens for admins (it writes `ctx.body` without `sanitize.output`).
 
 One rule is global instead: a `content-api.output` sanitizer registered in [index.ts](backend/src/index.ts)
 strips `PRIVATE_USER_FIELDS` (email, username, phone, printerCode) from every user object that is not the

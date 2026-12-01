@@ -1,5 +1,5 @@
 import { factories } from '@strapi/strapi';
-import { ADMIN_ROLE_TYPE } from '../../constants';
+import { isAdminRequest } from '../../constants';
 
 export default factories.createCoreController(
   'api::coworking-space.coworking-space',
@@ -54,12 +54,15 @@ export default factories.createCoreController(
           populate: ['user', 'service'],
         });
 
-      const user = ctx.state.user;
-      const isAdmin = user?.role?.type === ADMIN_ROLE_TYPE;
+      const isAdmin = isAdminRequest(ctx);
 
       const maskUser = (u: any) => {
         if (!u) return null;
-        if (isAdmin) return u;
+        if (isAdmin) {
+          // ctx.body skips sanitize.output, so drop the credentials by hand.
+          const { password, resetPasswordToken, confirmationToken, ...rest } = u;
+          return rest;
+        }
 
         return {
           firstName: u.firstName ?? null,

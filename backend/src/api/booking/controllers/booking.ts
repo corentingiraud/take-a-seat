@@ -1,5 +1,5 @@
 import { factories } from '@strapi/strapi';
-import { ADMIN_ROLE_TYPE } from '../../constants';
+import { ADMIN_ROLE_TYPE, isAdminRequest } from '../../constants';
 import { renderEJSTemplate } from '../../../utils/render-template';
 import { prepaidCardRejection } from '../../../utils/prepaid-card';
 
@@ -14,12 +14,13 @@ export default factories.createCoreController('api::booking.booking', ({ strapi 
   // `find` the role lacks, so they cannot reach bookings through another content type.
   async list(ctx) {
     const user = ctx.state.user;
+    const isAdmin = isAdminRequest(ctx);
 
-    if (!user) {
+    if (!user && !isAdmin) {
       return ctx.unauthorized();
     }
 
-    if (user.role?.type !== ADMIN_ROLE_TYPE) {
+    if (!isAdmin) {
       const filters = ctx.query?.filters && typeof ctx.query.filters === 'object'
         ? ctx.query.filters
         : {};
@@ -390,7 +391,8 @@ export default factories.createCoreController('api::booking.booking', ({ strapi 
   async findOne(ctx) {
     const { id } = ctx.params;
     const user = ctx.state.user;
-    if (!user) return ctx.unauthorized();
+    const isAdmin = isAdminRequest(ctx);
+    if (!user && !isAdmin) return ctx.unauthorized();
 
     const booking = await strapi.documents('api::booking.booking').findOne({
       documentId: id,
@@ -401,8 +403,7 @@ export default factories.createCoreController('api::booking.booking', ({ strapi 
       return ctx.notFound('Booking not found');
     }
 
-    const isOwner = booking.user?.id === user?.id;
-    const isAdmin = user?.role?.type === ADMIN_ROLE_TYPE;
+    const isOwner = !!user && booking.user?.id === user.id;
 
     if (!isOwner && !isAdmin) {
       return ctx.unauthorized('You are not allowed to view this booking');

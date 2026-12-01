@@ -1,10 +1,8 @@
-import { ADMIN_ROLE_TYPE } from '../../constants';
+import { isAdminRequest } from '../../constants';
 
 export default {
   async getStats(ctx) {
-    const user = ctx.state.user;
-
-    if (!user || user.role?.type !== ADMIN_ROLE_TYPE) {
+    if (!isAdminRequest(ctx)) {
       return ctx.unauthorized('Only admins can access stats');
     }
 
