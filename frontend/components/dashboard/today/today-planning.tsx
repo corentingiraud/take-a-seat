@@ -1,26 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { People } from "./people";
-import { mergeRanges, remainingSlots, type Range } from "./remaining-slots";
 
 import moment from "@/lib/moment";
 import { siteConfig } from "@/config/site";
 import { useAuth } from "@/contexts/auth-context";
-import { useConfirm } from "@/contexts/confirm-dialog-context";
-import { useBookings } from "@/hooks/bookings/use-bookings";
-import { useBulkCreateBookings } from "@/hooks/bookings/form/use-bulk-create-bookings";
 import { useCoworkingSpaceCalendar } from "@/hooks/use-coworking-space-calendar";
 import { useFavoriteCoworkingSpace } from "@/hooks/use-favorite-coworking-space";
-import { usePrepaidCard } from "@/hooks/use-prepaid-cards";
 import { useStrapiAPI } from "@/hooks/use-strapi-api";
-import { Booking } from "@/models/booking";
-import { BookingStatus } from "@/models/booking-status";
 import { CoworkingSpace } from "@/models/coworking-space";
-import { PrepaidCard } from "@/models/prepaid-card";
 import { Service } from "@/models/service";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,25 +24,9 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 
-// 8h, 8h30
-const hour = (ms: number) => {
-  const m = moment(ms);
-
-  return `${m.hour()}h${m.minute() ? String(m.minute()).padStart(2, "0") : ""}`;
-};
-const label = (ranges: Range[]) =>
-  ranges.map((r) => `${hour(r.start)}-${hour(r.end)}`).join(", ");
-const hours = (n: number) => `${+n.toFixed(2)} h`;
-const toRange = (b: Booking): Range => ({
-  start: b.startDate.valueOf(),
-  end: b.endDate.valueOf(),
-});
-
 export function TodayPlanning() {
   const { user } = useAuth();
-  const confirm = useConfirm();
   const { fetchAll } = useStrapiAPI();
-  const [busy, setBusy] = useState(false);
 
   const today = moment();
   const now = today.valueOf();
@@ -68,17 +43,8 @@ export function TodayPlanning() {
     startDate: today,
     endDate: today,
   });
-  const { bookings: myBookings } = useBookings({
-    startDate: today.clone().startOf("day"),
-    endDate: today.clone().endOf("day"),
-    pageSize: 50,
-  });
-  const { usablePrepaidCards } = usePrepaidCard({});
-
   const slotsOf = (s: Service) => {
-    const av = s.findAvailabilityForDate(today);
-
-    if (!av || !space) return [];
+    if (!s.findAvailabilityForDate(today) || !space) return [];
 
     return s
       .getTimeSlot(today)
@@ -94,11 +60,7 @@ export function TodayPlanning() {
       .filter(
         (x) => !space.unavailabilities.some((u) => u.overlaps(x.start, x.end)),
       )
-      .map((x) => ({
-        start: x.start.valueOf(),
-        end: x.end.valueOf(),
-        seats: av.numberOfSeats,
-      }));
+      .map((x) => ({ start: x.start.valueOf(), end: x.end.valueOf() }));
   };
   const seatsOf = (s: Service) =>
     s.findAvailabilityForDate(today)?.numberOfSeats ?? 0;
@@ -111,71 +73,7 @@ export function TodayPlanning() {
     openServices.find((s) => s.documentId === id);
   // ponytail: no picker, other services go through the booking page.
   const chosen = known(latestServiceId) ?? openServices[0] ?? null;
-  const availability = chosen?.findAvailabilityForDate(today) ?? null;
-  const daySlots = chosen ? slotsOf(chosen) : [];
-
-  const activeBookings = (chosen?.bookings ?? []).filter(
-    (b) => b.bookingStatus !== BookingStatus.CANCELLED,
-  );
-  // Any service of the space counts: someone in the meeting room is already here.
-  const ownBookings = myBookings
-    .filter(
-      (b) =>
-        b.bookingStatus !== BookingStatus.CANCELLED &&
-        !!space?.services.some((s) => s.documentId === b.service?.documentId),
-    )
-    .map(toRange);
-
-  const lastOwnEnd = Math.max(0, ...ownBookings.map((r) => r.end));
-  const remaining = remainingSlots({
-    slots: daySlots,
-    now,
-    serviceBookings: activeBookings.map(toRange),
-    ownBookings,
-  }).filter((s) => s.start >= lastOwnEnd);
-
-  const cost = chosen?.hoursFor(remaining.length) ?? 0;
-  const card = PrepaidCard.best(usablePrepaidCards, cost);
-  const cardCovers = !!card && card.remainingBalance >= cost;
-  const blockedByCard = !!availability?.prepaidCardOnly && !cardCovers;
-  const extending = ownBookings.length > 0;
-
-  const bulkCreate = useBulkCreateBookings({
-    bookings: remaining.map(
-      (s) =>
-        new Booking({
-          startDate: moment(s.start),
-          endDate: moment(s.end),
-          service: chosen,
-          user,
-        }),
-    ),
-  });
-
-  async function book() {
-    const range = label(mergeRanges(remaining));
-    const ok = await confirm({
-      title: extending
-        ? "Prolonger la journée"
-        : "Réserver le reste de la journée",
-      description: `${chosen?.name}, ${range} à ${selected?.name}${
-        cardCovers
-          ? `, ${hours(cost)} débitées de la carte « ${card!.name} ».`
-          : ". Paiement sur place."
-      }`,
-      confirmText: "Réserver",
-    });
-
-    if (!ok) return;
-    setBusy(true);
-    try {
-      await bulkCreate(cardCovers ? card : null);
-    } catch {
-      // the hook already shows an error toast
-    } finally {
-      setBusy(false);
-    }
-  }
+  const closed = !!space && openServices.length === 0;
 
   const name = selected?.name ?? "";
   const isOpenNow = (s: Service) =>
@@ -238,34 +136,10 @@ export function TodayPlanning() {
               isOpenNow={isOpenNow}
             />
             <Separator />
-            <div className="space-y-3">
-              {daySlots.length === 0 ? (
-                <p className={note}>Fermé aujourd&apos;hui</p>
-              ) : remaining.length === 0 ? (
-                extending && (
-                  <p className={note}>
-                    Vous êtes inscrit aujourd&apos;hui{" "}
-                    {label(mergeRanges(ownBookings))}
-                  </p>
-                )
-              ) : blockedByCard ? (
-                <p className={note}>
-                  Votre carte prépayée n&apos;a pas assez de crédit pour
-                  réserver le reste de la journée.{" "}
-                  <a className="underline" href="#prepaid-cards">
-                    Voir mes cartes
-                  </a>
-                </p>
-              ) : (
-                <Button
-                  className="w-full sm:w-auto"
-                  disabled={busy}
-                  onClick={book}
-                >
-                  Réserver maintenant
-                </Button>
-              )}
-            </div>
+            {closed && <p className={note}>Fermé aujourd&apos;hui</p>}
+            <Button asChild className="w-full sm:w-auto">
+              <Link href={siteConfig.path.book.href}>Réserver maintenant</Link>
+            </Button>
           </div>
         )}
       </CardContent>
