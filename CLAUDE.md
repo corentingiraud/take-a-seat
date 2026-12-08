@@ -103,7 +103,9 @@ strips `PRIVATE_USER_FIELDS` (email, username, phone, printerCode) from every us
 viewer's own, for non-admins, at any populate depth. It only runs on `sanitize.output`, so a custom controller
 must return `strapi.contentAPI.sanitize.output` data or mask by hand (see `coworking-space.calendar`). A new sensitive user field goes in that list.
 Do not revoke `user.find` from the coworker role to hide users: Strapi then strips every `populate=user` and
-rejects `filters[user]`, which breaks the booking form.
+rejects `filters[user]`, which breaks the booking form. Instead, [strapi-server.ts](backend/src/extensions/users-permissions/strapi-server.ts)
+wraps `user.find` / `user.findOne` so a non-admin only reaches their own account (`GET /users` is ANDed with
+`id = me`, `/users/:id` of anyone else is a 404); output masking alone would still leak through filters.
 
 The admin panel has one server-side lock too, a `strapi.documents.use` middleware in the same file: an admin
 without the `strapi-super-admin` code (i.e. `strapi-editor`) may only assign the `coworker` role (parsed by

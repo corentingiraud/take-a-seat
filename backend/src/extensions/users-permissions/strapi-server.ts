@@ -1,6 +1,8 @@
 // src/extensions/users-permissions/strapi-server.ts
 import type { Context } from "koa";
 
+import { isAdminRequest } from "../../api/constants";
+
 /* ----------------------------------------------------------
    Shared helpers
 ---------------------------------------------------------- */
@@ -93,6 +95,33 @@ function updateMeEndpoint(plugin) {
   });
 }
 
+// Coworkers keep user.find/findOne (bookings need populate=user and filters[user]),
+// but on /users and /users/:id they only reach their own account. Otherwise they
+// could list every member unmasked, populate everyone's prepaid cards, or recover
+// the fields stripped from the output by filtering on them.
+function restrictUserReadsToSelf(plugin) {
+  const { find, findOne } = plugin.controllers.user;
+
+  plugin.controllers.user.find = async (ctx: Context) => {
+    const user = ctx.state.user;
+    if (user && !isAdminRequest(ctx)) {
+      const filters = ctx.query.filters;
+      ctx.query.filters = filters
+        ? { $and: [filters, { id: user.id }] }
+        : { id: user.id };
+    }
+    return find(ctx);
+  };
+
+  plugin.controllers.user.findOne = async (ctx: Context) => {
+    const user = ctx.state.user;
+    if (user && !isAdminRequest(ctx) && String(ctx.params.id) !== String(user.id)) {
+      return ctx.notFound();
+    }
+    return findOne(ctx);
+  };
+}
+
 function injectHCaptchaOnAuth(plugin) {
   if (process.env.HCAPTCHA_DISABLED === "true") {
     strapi.log.warn(
@@ -156,6 +185,7 @@ function injectHCaptchaOnAuth(plugin) {
 ---------------------------------------------------------- */
 export default (plugin) => {
   updateMeEndpoint(plugin);
+  restrictUserReadsToSelf(plugin);
   injectHCaptchaOnAuth(plugin);
   return plugin;
 };
