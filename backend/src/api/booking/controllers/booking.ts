@@ -409,6 +409,7 @@ export default factories.createCoreController('api::booking.booking', ({ strapi 
       return ctx.unauthorized('You are not allowed to view this booking');
     }
 
-    return booking;
+    // Raw documents carry the populated user's password hash and tokens
+    return await this.sanitizeOutput(booking, ctx);
   },
 }));

@@ -91,7 +91,7 @@ Settings > API Tokens call (`ctx.state.auth.strategy.name` is `content-api-token
 Strapi checks the token's route permissions before the controller, which then treats it as an admin, for reads only:
 `booking.update` and `bulkCreate` still require a logged-in user, since they act on that user's cards.
 
-- `booking.findOne` / `update`, `prepaid-card.findOne` — owner-or-admin, else `unauthorized`.
+- `booking.findOne` / `update`, `prepaid-card.findOne` — owner-or-admin, else `unauthorized`. Both `findOne` return `this.sanitizeOutput(doc, ctx)`, never the raw document (its populated user holds the password hash and reset tokens).
 - `booking.list` (shadows `GET /bookings` from `01-customs.ts`), `prepaid-card.find` — inject `filters.user = user.id`
   for non-admins before calling `super.find`. Coworkers hold `booking.list`, not `booking.find`, so Strapi strips any
   populate of bookings from another content type. Do not grant `booking.find` back to the coworker role.

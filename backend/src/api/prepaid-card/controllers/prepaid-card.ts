@@ -45,6 +45,7 @@ export default factories.createCoreController('api::prepaid-card.prepaid-card', 
       return ctx.unauthorized('You are not allowed to view this prepaid card');
     }
 
-    return card;
+    // Raw documents carry the populated user's password hash and tokens
+    return await this.sanitizeOutput(card, ctx);
   },
 }));
