@@ -3,7 +3,7 @@ export const UNDEFINED_DOCUMENT_ID = "undefined";
 
 export type CardCategory = "subscription" | "prepaid";
 export type SubscriptionLevel = "quarter" | "half" | "threeQuarter" | "full";
-export type PrepaidCardType = "fortyHours";
+export type PrepaidCardType = "tenHours" | "fortyHours";
 
 export interface CardConfig {
   hours: number;
@@ -19,5 +19,6 @@ export const SUBSCRIPTION_CONFIG: Record<SubscriptionLevel, CardConfig> = {
 };
 
 export const PREPAID_CONFIG: Record<PrepaidCardType, CardConfig> = {
+  tenHours: { hours: 10, validityMonths: 12, label: "Carte 10h" },
   fortyHours: { hours: 40, validityMonths: 12, label: "Carte 40h (10 × ½ journée)" },
 };

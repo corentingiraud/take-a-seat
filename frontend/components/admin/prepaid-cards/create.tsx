@@ -28,6 +28,7 @@ import {
   SubscriptionLevel,
   SUBSCRIPTION_CONFIG,
   PREPAID_CONFIG,
+  PrepaidCardType,
 } from "@/config/constants";
 import { capitalizeFirstLetter, cn } from "@/lib/utils";
 import { useCreatePrepaidCards } from "@/hooks/admin/create-prepaid-cards";
@@ -46,6 +47,9 @@ export const AdminPrepaidCardsCreate = () => {
   const [cardCategory, setCardCategory] = useState<CardCategory | null>(null);
   const [subscriptionLevel, setSubscriptionLevel] =
     useState<SubscriptionLevel | null>(null);
+  const [prepaidType, setPrepaidType] = useState<PrepaidCardType | null>(
+    null,
+  );
   const [selectedUsers, setSelectedUsers] = useState<User[]>([]);
   const [selectedMonth, setSelectedMonth] = useState<Date>(
     startOfMonth(new Date()),
@@ -58,8 +62,8 @@ export const AdminPrepaidCardsCreate = () => {
     if (cardCategory === "subscription" && subscriptionLevel) {
       return SUBSCRIPTION_CONFIG[subscriptionLevel];
     }
-    if (cardCategory === "prepaid") {
-      return PREPAID_CONFIG.fortyHours;
+    if (cardCategory === "prepaid" && prepaidType) {
+      return PREPAID_CONFIG[prepaidType];
     }
     return null;
   };
@@ -69,11 +73,13 @@ export const AdminPrepaidCardsCreate = () => {
   const handleCategoryChange = (val: CardCategory) => {
     setCardCategory(val);
     setSubscriptionLevel(null);
+    setPrepaidType(null);
   };
 
   const resetForm = () => {
     setCardCategory(null);
     setSubscriptionLevel(null);
+    setPrepaidType(null);
     setSelectedUsers([]);
     setSelectedMonth(startOfMonth(new Date()));
     setSelectedDate(undefined);
@@ -123,7 +129,7 @@ export const AdminPrepaidCardsCreate = () => {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="subscription">Abonnement mensuel</SelectItem>
-            <SelectItem value="prepaid">Carte prépayée 40h</SelectItem>
+            <SelectItem value="prepaid">Carte prépayée</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -169,6 +175,27 @@ export const AdminPrepaidCardsCreate = () => {
               {availableMonths.map(({ label, value }) => (
                 <SelectItem key={value} value={value}>
                   {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      {cardCategory === "prepaid" && (
+        <div>
+          <Label>Carte</Label>
+          <Select
+            value={prepaidType || undefined}
+            onValueChange={(val) => setPrepaidType(val as PrepaidCardType)}
+          >
+            <SelectTrigger>
+              <SelectValue placeholder="Choisir une carte" />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(PREPAID_CONFIG).map(([key, cfg]) => (
+                <SelectItem key={key} value={key}>
+                  {cfg.label}
                 </SelectItem>
               ))}
             </SelectContent>
