@@ -53,9 +53,12 @@ export default function RootLayout({
                     </main>
                     <footer className="w-full flex items-center justify-center py-3">
                       <div className="flex items-center gap-1 text-current">
-                        <span className="text-default-600">
-                          © Le Pêle Coworking - {moment().format("YYYY")}
-                        </span>
+                        <a
+                          className="text-default-600 underline-offset-4 hover:underline"
+                          href={siteConfig.websiteUrl}
+                        >
+                          © {siteConfig.name} - {moment().format("YYYY")}
+                        </a>
                       </div>
                     </footer>
                   </div>

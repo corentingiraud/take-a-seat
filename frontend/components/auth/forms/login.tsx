@@ -161,6 +161,16 @@ export function LoginForm({
                   Créer un compte
                 </Link>
               </div>
+
+              <div className="text-center text-sm text-muted-foreground">
+                Première visite ? Découvrez l&apos;espace et les tarifs sur{" "}
+                <a
+                  className="underline underline-offset-4"
+                  href={siteConfig.websiteUrl}
+                >
+                  lepelecoworking.fr
+                </a>
+              </div>
             </div>
           </form>
         </CardContent>

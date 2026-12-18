@@ -17,6 +17,7 @@ export const HCAPTCHA_DISABLED =
 export const siteConfig = {
   name: "Le Pêle Coworking",
   description: "Réservez votre espace de travail en toute simplicité.",
+  websiteUrl: "https://lepelecoworking.fr",
   path: {
     // GENERAL
     notFound: {
